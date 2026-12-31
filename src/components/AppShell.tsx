@@ -169,6 +169,7 @@ export function AppShell({ initialShopSlug }: AppShellProps) {
     invites,
     members,
     availabilityMap,
+  fullDates,
     saveItemToCloud,
     deleteItemFromCloud,
     adjustItemStock,
@@ -307,7 +308,7 @@ export function AppShell({ initialShopSlug }: AppShellProps) {
       .map((item) => item.category?.trim())
       .filter(
         (cat): cat is string =>
-          Boolean(cat) && cat !== 'Semua' && cat !== '🟢 Ready Saja'
+          Boolean(cat) && cat !== 'Semua'
       );
     return Array.from(new Set(fromItems));
   }, [items]);
@@ -318,7 +319,7 @@ export function AppShell({ initialShopSlug }: AppShellProps) {
   }, [itemCategories]);
 
   const catalogCategories = useMemo(() => {
-    return ['Semua', '🟢 Ready Saja', ...itemCategories];
+    return ['Semua', ...itemCategories];
   }, [itemCategories]);
 
   const effectiveSelectedCategory = catalogCategories.includes(selectedCategory)
@@ -954,6 +955,7 @@ export function AppShell({ initialShopSlug }: AppShellProps) {
               durationOptions={shopDurationOptions}
               currentDurationObj={currentDurationObj}
               availabilityMap={availabilityMap}
+              fullDates={fullDates}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
               selectedCategory={effectiveSelectedCategory}

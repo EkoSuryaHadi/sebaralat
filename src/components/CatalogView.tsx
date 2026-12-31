@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Image from 'next/image';
 import {
   MapPin,
@@ -15,7 +15,6 @@ import {
   Check,
   Calendar,
   Search,
-  Wrench,
   Users,
   ExternalLink,
   Lock,
@@ -29,6 +28,7 @@ import {
   FileText,
   Package,
 } from 'lucide-react';
+import { RentalCalendar } from './RentalCalendar';
 import { Shop, RentalItem, DurationOption, Role, RentalBundle } from '../types';
 import { isProPlanActive, buildGoogleMapsUrl, computeBundleAvailability } from '../lib/validators';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -51,6 +51,7 @@ interface CatalogViewProps {
   durationOptions: DurationOption[];
   currentDurationObj: DurationOption;
   availabilityMap?: Record<string, number>;
+  fullDates?: string[];
   searchQuery: string;
   setSearchQuery: (val: string) => void;
   selectedCategory: string;
@@ -95,9 +96,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   setStartDate,
   durationDays,
   setDurationDays,
-  durationOptions,
   currentDurationObj,
   availabilityMap,
+  fullDates,
   searchQuery,
   setSearchQuery,
   selectedCategory,
@@ -107,7 +108,6 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onUpdateCartQty,
   bundleCart = {},
   onUpdateBundleCartQty,
-  onOpenWhatsApp,
   cartSummary,
   onOpenCheckoutModal,
   onOpenAuthModal,
@@ -149,13 +149,34 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     if (!matchSearch) return false;
 
     if (selectedCategory === 'Semua') return true;
-    if (selectedCategory === '🟢 Ready Saja') return item.status === 'available' && item.stock > 0;
     return item.category === selectedCategory;
   });
 
   const filteredItems = highlightedItem
     ? [highlightedItem, ...baseFilteredItems.filter((i) => i.id !== highlightedItem.id)]
     : baseFilteredItems;
+
+  const [calendarOpen, setCalendarOpen] = useState(true);
+  const stockOf = (item: RentalItem): number =>
+    availabilityMap && typeof availabilityMap[item.id] === 'number'
+      ? availabilityMap[item.id]
+      : item.status === 'available'
+      ? item.stock
+      : 0;
+  const readyItems = filteredItems.filter((i) => i.status === 'available' && stockOf(i) > 0);
+  const unavailableCount = filteredItems.filter((i) => !(i.status === 'available' && stockOf(i) > 0)).length;
+  const formatShortDateRange = (start: string, end?: string): string => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const parse = (iso: string) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return { y, m, d, label: `${d} ${months[(m || 1) - 1] || ''}` };
+    };
+    const s = parse(start);
+    const e = parse(end || start);
+    if (start === (end || start)) return `${s.label} ${s.y}`;
+    if (s.y === e.y && s.m === e.m) return `${s.d}–${e.d} ${months[s.m - 1]}`;
+    return `${s.label}–${e.label}`;
+  };
 
   const isPro = isProPlanActive(shop) || Boolean(shop.isVerified);
 
@@ -316,98 +337,66 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         </div>
       </header>
 
-      {/* KALKULATOR TANGGAL & DURASI SEWA (STICKY SOLID/FROSTED) */}
+      {/* KALENDER SEWA: bar ringkas menempel saat scroll, kalender bisa dilipat */}
       <section
         aria-label="Jadwal sewa"
         className={`bg-surface/95 backdrop-blur-md sticky ${
           currentRole !== 'customer' ? 'top-11' : 'top-0'
-        } z-30 px-4 py-3 border-b border-line shadow-2xs space-y-2`}
+        } z-30 border-b border-line shadow-2xs`}
       >
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-accent-text" />
-            Pilih Jadwal &amp; Durasi Sewa
+        <button
+          type="button"
+          onClick={() => setCalendarOpen((v) => !v)}
+          aria-expanded={calendarOpen}
+          className="w-full px-4 py-2.5 flex items-center justify-between gap-2 cursor-pointer text-left"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Calendar className="w-4 h-4 text-accent-text shrink-0" />
+            <span className="text-xs text-fg truncate">
+              {startDate ? (
+                <>
+                  <strong>{formatShortDateRange(startDate, endDate)}</strong>
+                  {' · '}
+                  <strong>{durationDays} hari</strong>
+                </>
+              ) : (
+                'Pilih tanggal sewa'
+              )}
+            </span>
           </span>
-          <div className="flex items-center gap-1.5">
-            {endDate && (
-              <span className="text-[10px] font-semibold text-muted">
-                s/d <strong className="text-fg font-mono">{endDate}</strong>
-              </span>
-            )}
+          <span className="flex items-center gap-1.5 shrink-0">
             {currentDurationObj.discountTag && (
               <span className="chip bg-accent-soft text-accent-text border-accent/30 font-extrabold text-[10px]">
                 Promo {currentDurationObj.discountTag}
               </span>
             )}
-          </div>
-        </div>
-        <div className="grid grid-cols-12 gap-2">
-          <div className="col-span-5">
-            <label className="block text-[10px] text-muted font-bold mb-1">
-              Tanggal Ambil
-            </label>
-            <input
-              type="date"
-              min={minDate}
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="field text-xs font-semibold px-2.5"
-            />
-          </div>
-          <div className="col-span-4">
-            <label className="block text-[10px] text-muted font-bold mb-1">
-              Paket Durasi
-            </label>
-            <select
-              value={durationDays}
-              onChange={(e) => setDurationDays(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
-              className="field text-xs font-bold text-accent-text border-accent/40 bg-accent-soft/30 px-2"
-            >
-              {durationOptions.map((opt) => (
-                <option key={opt.days} value={opt.days} className="bg-surface text-fg">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="col-span-3">
-            <label className="block text-[10px] text-muted font-bold mb-1">
-              Hari (1-60)
-            </label>
-            <div className="flex items-center bg-surface-2 border border-line rounded-xl overflow-hidden h-9.5">
-              <button
-                type="button"
-                onClick={() => setDurationDays(Math.max(1, durationDays - 1))}
-                className="w-7 h-full flex items-center justify-center text-fg hover:bg-surface-3 transition cursor-pointer font-bold text-xs"
-                aria-label="Kurangi hari"
-              >
-                -
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={durationDays}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  if (!Number.isNaN(val)) {
-                    setDurationDays(Math.max(1, Math.min(60, val)));
-                  }
+            <span className="text-[11px] font-bold text-accent-text">{calendarOpen ? 'Tutup' : 'Ubah'}</span>
+            {calendarOpen ? (
+              <ChevronUp className="w-4 h-4 text-muted" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-muted" />
+            )}
+          </span>
+        </button>
+        {calendarOpen && (
+          <div className="px-4 pb-3 border-t border-line pt-2 max-h-[70vh] overflow-y-auto">
+            {startDate ? (
+              <RentalCalendar
+                startDate={startDate}
+                endDate={endDate || startDate}
+                minDate={minDate}
+                fullDates={fullDates}
+                onChange={(start, days) => {
+                  setStartDate(start);
+                  setDurationDays(days);
                 }}
-                aria-label="Jumlah hari sewa"
-                className="w-full min-w-0 text-center font-display text-xs font-extrabold bg-transparent text-fg focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                onComplete={() => setCalendarOpen(false)}
               />
-              <button
-                type="button"
-                onClick={() => setDurationDays(Math.min(60, durationDays + 1))}
-                className="w-7 h-full flex items-center justify-center text-accent-text hover:bg-surface-3 transition cursor-pointer font-bold text-xs"
-                aria-label="Tambah hari"
-              >
-                +
-              </button>
-            </div>
+            ) : (
+              <p className="text-xs text-muted text-center py-6">Memuat kalender...</p>
+            )}
           </div>
-        </div>
+        )}
       </section>
 
       {/* SEARCH & FILTER KATEGORI */}
@@ -575,25 +564,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
 
-        {filteredItems.length === 0 ? (
+        {readyItems.length === 0 ? (
           <div className="bento p-8 text-center space-y-1">
-            <p className="font-display text-base font-bold text-fg">Unit tidak ditemukan</p>
+            <p className="font-display text-base font-bold text-fg">Tidak ada unit siap sewa</p>
             <p className="text-xs text-muted">
-              Silakan gunakan kata kunci lain atau ubah filter kategori.
+              Coba ubah tanggal, kata kunci, atau filter kategori.
             </p>
           </div>
         ) : (
-          filteredItems.map((item) => {
-            const effectiveStock =
-              availabilityMap && typeof availabilityMap[item.id] === 'number'
-                ? availabilityMap[item.id]
-                : item.status === 'available'
-                ? item.stock
-                : 0;
-            const isAvailable = item.status === 'available' && effectiveStock > 0;
-            const isRented =
-              item.status === 'rented' ||
-              (item.status === 'available' && effectiveStock === 0);
+          readyItems.map((item) => {
+            const effectiveStock = stockOf(item);
             const calculatedPrice = item.pricePerDay * currentDurationObj.multiplier;
             const inCartQty = cart[item.id] || 0;
             const isQrHighlighted = highlightedItem?.id === item.id;
@@ -601,7 +581,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             return (
               <div
                 key={item.id}
-                className={`bento bento-hover overflow-hidden transition-all ${
+                className={`bento bento-hover overflow-hidden transition-all p-3 flex items-center gap-3 ${
                   isQrHighlighted
                     ? 'border-accent ring-2 ring-accent/40'
                     : inCartQty > 0
@@ -609,166 +589,79 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     : 'border-line'
                 }`}
               >
-                <div className="p-3.5 sm:p-4 flex gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => onSelectItemDetail?.(item)}
+                  className="w-14 h-14 rounded-xl overflow-hidden shrink-0 relative bg-surface-2 border border-line cursor-pointer"
+                  title={`Lihat detail ${item.name}`}
+                >
+                  {item.imageUrl ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                    </>
+                  ) : (
+                    <div className={`w-full h-full bg-linear-to-br ${item.imageBg} flex items-center justify-center`}>
+                      {renderItemIcon(item.iconType, 'w-6 h-6 text-white/95')}
+                    </div>
+                  )}
+                </button>
+
+                <div className="flex-1 min-w-0">
                   <button
                     type="button"
                     onClick={() => onSelectItemDetail?.(item)}
-                    className="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl overflow-hidden shrink-0 relative bg-surface-2 border border-line group cursor-pointer text-left"
-                    title={`Lihat foto & spesifikasi lengkap ${item.name}`}
+                    className="text-left block w-full cursor-pointer"
                   >
-                    {item.imageUrl ? (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={item.imageUrl}
-                          alt={item.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                        <span className="absolute bottom-1 left-1 right-1 text-[9px] text-white font-bold px-1 py-0.5 bg-black/60 backdrop-blur-xs rounded-md text-center truncate">
-                          {item.sku || item.category.split('/')[0]}
-                        </span>
-                      </>
-                    ) : (
-                      <div
-                        className={`w-full h-full bg-linear-to-br ${item.imageBg} flex flex-col items-center justify-center group-hover:scale-105 transition-transform`}
-                      >
-                        {renderItemIcon(item.iconType, 'w-8 h-8 text-white/95')}
-                        <span className="text-[9px] text-white/90 font-bold mt-1.5 px-1.5 py-0.5 bg-black/25 rounded-md">
-                          {item.sku || item.category.split('/')[0]}
-                        </span>
-                      </div>
-                    )}
+                    <h2 className="font-display font-extrabold text-sm text-fg leading-snug truncate">
+                      {item.name}
+                    </h2>
                   </button>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1 mb-1 flex-wrap">
-                      {isAvailable && (
-                        <span className="chip bg-accent-soft text-accent-text border-accent/30 text-[10px]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-accent" />
-                          TERSEDIA ({effectiveStock} unit)
-                        </span>
-                      )}
-                      {isRented && (
-                        <span className="chip bg-danger-soft text-danger-text border-danger/30 text-[10px]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-danger" />
-                          SEDANG DISEWA
-                        </span>
-                      )}
-                      {item.status === 'maintenance' && (
-                        <span className="chip bg-warn-soft text-warn-text border-warn/30 text-[10px]">
-                          <Wrench className="w-2.5 h-2.5" />
-                          DALAM PERAWATAN
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectItemDetail?.(item)}
-                      className="text-left group cursor-pointer block w-full"
-                    >
-                      <h2 className="font-display font-extrabold text-sm sm:text-base text-fg group-hover:text-accent-text transition leading-snug">
-                        {item.name}
-                      </h2>
-                    </button>
-
-                    <ul className="mt-1.5 space-y-0.5">
-                      {(item.specs || []).map((spec, idx) => (
-                        <li
-                          key={idx}
-                          className="text-[11px] text-muted flex items-start gap-1.5"
-                        >
-                          <span className="text-accent-text font-bold">&bull;</span>
-                          <span className="truncate">{spec}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    {onSelectItemDetail && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectItemDetail(item)}
-                        className="mt-1 text-[10px] font-bold text-accent-text hover:underline cursor-pointer"
-                      >
-                        Lihat detail &amp; spesifikasi lengkap &rarr;
-                      </button>
-                    )}
-
-                    {isRented && item.availableAt && (
-                      <div className="mt-2 bg-danger-soft border border-danger/30 rounded-xl px-2.5 py-1 text-[11px] text-danger-text font-medium flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 shrink-0 text-danger" />
-                        <span>
-                          Tersedia kembali: <strong>{item.availableAt}</strong>
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  <p className="text-[11px] text-muted">
+                    Sisa <strong className="text-accent-text">{effectiveStock}</strong> unit
+                  </p>
+                  <p className="text-xs">
+                    <span className="font-display font-extrabold text-fg">{formatRp(calculatedPrice)}</span>
+                    <span className="text-[10px] text-muted"> / {durationDays} hari</span>
+                  </p>
                 </div>
 
-                <div className="bg-surface-2/60 px-3.5 sm:px-4 py-2.5 border-t border-line flex items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="font-display text-base font-extrabold text-fg">
-                        {formatRp(calculatedPrice)}
-                      </span>
-                      <span className="text-[11px] text-muted font-medium">
-                        / {durationDays} Hari
-                      </span>
-                    </div>
-                    {durationDays > 1 && (
-                      <p className="text-[10px] text-subtle">
-                        Tarif harian: {formatRp(item.pricePerDay)}/hari
-                      </p>
-                    )}
-                  </div>
-
-                  {isAvailable ? (
-                    inCartQty === 0 ? (
-                      <button
-                        onClick={() => onUpdateCartQty(item.id, 1, effectiveStock)}
-                        className="btn-brutal px-3.5 py-2 text-xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Pilih Unit</span>
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-2 bg-surface border border-accent rounded-xl p-1 shadow-xs">
-                        <button
-                          onClick={() => onUpdateCartQty(item.id, -1, effectiveStock)}
-                          className="w-7 h-7 rounded-lg bg-surface-2 text-fg hover:bg-surface-3 flex items-center justify-center cursor-pointer transition"
-                          aria-label="Kurangi jumlah"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="font-display text-xs font-extrabold text-accent-text px-1">
-                          {inCartQty}
-                        </span>
-                        <button
-                          onClick={() => onUpdateCartQty(item.id, 1, effectiveStock)}
-                          className="w-7 h-7 rounded-lg bg-accent text-accent-fg hover:bg-accent-strong flex items-center justify-center cursor-pointer transition font-bold"
-                          aria-label="Tambah jumlah"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )
-                  ) : (
+                {inCartQty === 0 ? (
+                  <button
+                    onClick={() => onUpdateCartQty(item.id, 1, effectiveStock)}
+                    className="btn-brutal px-3 py-2 text-xs shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Pilih</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 bg-surface border border-accent rounded-xl p-1 shadow-xs shrink-0">
                     <button
-                      onClick={() =>
-                        onOpenWhatsApp(
-                          `Halo Admin ${shop.name}, saya ingin menanyakan jadwal ketersediaan unit *${item.name}* untuk tanggal lain.`
-                        )
-                      }
-                      className="btn-glass px-3 py-1.5 text-[11px]"
+                      onClick={() => onUpdateCartQty(item.id, -1, effectiveStock)}
+                      className="w-7 h-7 rounded-lg bg-surface-2 text-fg hover:bg-surface-3 flex items-center justify-center cursor-pointer transition"
+                      aria-label="Kurangi jumlah"
                     >
-                      <MessageCircle className="w-3.5 h-3.5 text-accent-text" />
-                      <span>Booking Jadwal Lain</span>
+                      <Minus className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </div>
+                    <span className="font-display text-xs font-extrabold text-accent-text px-1">{inCartQty}</span>
+                    <button
+                      onClick={() => onUpdateCartQty(item.id, 1, effectiveStock)}
+                      className="w-7 h-7 rounded-lg bg-accent text-accent-fg hover:bg-accent-strong flex items-center justify-center cursor-pointer transition font-bold"
+                      aria-label="Tambah jumlah"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
+        )}
+
+        {unavailableCount > 0 && (
+          <p className="text-[11px] text-muted text-center bg-surface-2 rounded-xl px-3 py-2">
+            {unavailableCount} barang tidak tersedia di tanggal ini.
+          </p>
         )}
       </main>
 

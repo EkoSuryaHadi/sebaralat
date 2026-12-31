@@ -249,7 +249,6 @@ export const DURATION_OPTIONS: DurationOption[] = [
 
 export const CATEGORIES = [
   'Semua',
-  '🟢 Ready Saja',
   'Camping',
   'Alat Teknik/Proyek',
   'Kamera & Audio',

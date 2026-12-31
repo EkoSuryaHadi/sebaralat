@@ -39,6 +39,7 @@ import {
   DEFAULT_DISCOUNT_TIERS,
   addDaysToIsoDate,
   computeShopAvailabilityMap,
+  getTodayIsoDate,
   getDurationMultiplier,
   isDemoShopSlug,
   maskCustomerPhone,
@@ -334,6 +335,57 @@ export function useShopData(params: {
         }
       });
   }, [activeShopSlug, startDate, durationDays]);
+
+  // 3b. Hari penuh (semua unit habis) untuk penanda kalender: hari ini s/d +90 hari
+  const [cloudFullDates, setCloudFullDates] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!supabase || !startDate) return;
+    const from = getTodayIsoDate();
+    const to = addDaysToIsoDate(from, 91);
+    let active = true;
+    supabase
+      .rpc('get_shop_daily_availability', {
+        p_shop_slug: activeShopSlug,
+        p_from: from,
+        p_to: to,
+      })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error && Array.isArray(data)) {
+          setCloudFullDates(
+            (data as { day: string; ready_items: number }[])
+              .filter((r) => Number(r.ready_items) === 0)
+              .map((r) => r.day)
+          );
+        } else {
+          setCloudFullDates(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeShopSlug, startDate, bookings.length]);
+
+  const fullDates = useMemo<string[]>(() => {
+    if (!startDate) return [];
+    if (cloudFullDates) return cloudFullDates;
+    const from = getTodayIsoDate();
+    const shopItems = allItems.filter((i) => i.shopSlug === activeShopSlug);
+    if (shopItems.length === 0) return [];
+    const result: string[] = [];
+    for (let n = 0; n <= 90; n++) {
+      const day = addDaysToIsoDate(from, n + 1);
+      const map = computeShopAvailabilityMap({
+        items: allItems,
+        bookings,
+        activeShopSlug,
+        startDate: day,
+        durationDays: 1,
+      });
+      if (!shopItems.some((i) => (map[i.id] || 0) > 0)) result.push(day);
+    }
+    return result;
+  }, [cloudFullDates, startDate, allItems, bookings, activeShopSlug]);
 
   const availabilityMap = useMemo<Record<string, number>>(() => {
     const localMap = computeShopAvailabilityMap({
@@ -1080,6 +1132,7 @@ export function useShopData(params: {
     invites,
     members: members.filter((m) => m.shopSlug === activeShopSlug),
     availabilityMap,
+    fullDates,
     saveItemToCloud,
     deleteItemFromCloud,
     adjustItemStock,
